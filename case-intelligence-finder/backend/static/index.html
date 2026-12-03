@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Case Intelligence & Precedent Finder</title>
+<script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  *{box-sizing:border-box;}
+  html,body{margin:0;overflow-x:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#0a0a0a;color:#e5e5e5;}
+  ::-webkit-scrollbar{width:6px;}::-webkit-scrollbar-track{background:#111;}::-webkit-scrollbar-thumb{background:#333;border-radius:3px;}
+  @keyframes spin{to{transform:rotate(360deg);}}.spin{animation:spin .8s linear infinite;display:inline-block;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}.pulse{animation:pulse 1.5s ease-in-out infinite;}
+  .tag{display:inline-flex;align-items:center;font-family:'Courier New',monospace;font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;margin:2px;white-space:nowrap;}
+  .tag-green{background:#0d2b1a;color:#4ade80;border:1px solid #166534;}
+  .tag-blue{background:#0d1b2b;color:#60a5fa;border:1px solid #1e40af;}
+  .tag-gray{background:#1a1a1a;color:#9ca3af;border:1px solid #374151;}
+  .tag-yellow{background:#2b220d;color:#fbbf24;border:1px solid #92400e;}
+  .input-dark{background:#111;border:1px solid #2a2a2a;color:#e5e5e5;border-radius:8px;padding:10px 14px;width:100%;font-size:14px;outline:none;transition:border-color .2s;}
+  .input-dark:focus{border-color:#4ade80;}
+  .input-dark::placeholder{color:#555;}
+  select.input-dark option{background:#111;}
+  .card{background:#111;border:1px solid #1e1e1e;border-radius:12px;padding:20px;}
+  .card-hover:hover{border-color:#2a2a2a;}
+  .btn-primary{background:#ef4444;color:white;border:none;border-radius:8px;padding:12px 32px;font-size:15px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background .2s;}
+  .btn-primary:hover{background:#dc2626;}
+  .btn-primary:disabled{background:#333;color:#666;cursor:not-allowed;}
+  .btn-sm{font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid;cursor:pointer;transition:opacity .2s;font-weight:500;background:none;}
+  .btn-sm:hover{opacity:.8;}
+  .sidebar{background:#0d0d0d;border-right:1px solid #1a1a1a;width:280px;min-height:100vh;flex-shrink:0;display:flex;flex-direction:column;padding:24px 20px;position:sticky;top:0;align-self:flex-start;}
+  .section-title{font-size:11px;font-weight:700;color:#666;letter-spacing:.08em;text-transform:uppercase;margin-bottom:12px;}
+  .divider{border:none;border-top:1px solid #1a1a1a;margin:18px 0;}
+  .source-badge{font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px;letter-spacing:.05em;}
+  .conf-high{color:#4ade80;}.conf-medium{color:#fbbf24;}.conf-low{color:#f87171;}
+  .ref-link{font-size:11px;color:#60a5fa;text-decoration:none;display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:1px solid #1e3a5f;border-radius:6px;background:#0d1b2b;transition:border-color .15s;}
+  .ref-link:hover{border-color:#60a5fa;color:#93c5fd;}
+  .steps-list{padding-left:0;margin:6px 0 0;list-style:none;}
+  .steps-list li{display:flex;gap:8px;font-size:12px;color:#ccc;line-height:1.5;padding:4px 0;border-bottom:1px solid #1a1a1a;}
+  .steps-list li:last-child{border-bottom:none;}
+  .step-num{flex-shrink:0;width:20px;height:20px;border-radius:50%;background:#1a2a1a;color:#4ade80;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState } = React;
+const API = "";
+
+/* ── Scenarios ─────────────────────────────────────────────────── */
+const PRESET_SCENARIOS = [
+  { label:"Scenario 1 — Historical Case + Playbook",
+    desc:"Since upgrading our gateway nodes to v4.2 last night, nightly batch syncs stall at 80% with a timeout warning, even though CPU and memory look normal.",
+    ver:"v4.2", caseId:"CASE-9104", severity:"2" },
+  { label:"Scenario 2 — Active Concurrent Incident",
+    desc:"Our batch sync jobs freeze at around 80% completion with timeout warnings in the logs. Same symptom our colleague reported last week. We upgraded to v4.2 three days ago.",
+    ver:"v4.2", caseId:"CASE-9105", severity:"2" },
+  { label:"Scenario 3 — Version Mismatch / Novel Issue",
+    desc:"Batch sync jobs are stalling with timeout errors after our upgrade from v4.1 to v4.3. Older support docs mention an 80% hang but we're unsure if those apply to v4.3.",
+    ver:"v4.3", caseId:"CASE-9106", severity:"3" },
+  { label:"✏️  Custom Scenario",
+    desc:"", ver:"unknown", caseId:"", severity:"" },
+];
+
+const SEVERITIES = [
+  {v:"",l:"Auto-detect"},{v:"1",l:"P1 — Critical"},{v:"2",l:"P2 — High"},{v:"3",l:"P3 — Medium"},{v:"4",l:"P4 — Low"}
+];
+
+/* ── Playbook reference links ───────────────────────────────────── */
+const PB_REFS = {
+  "PB-109":[
+    {label:"KB: v4.2 Connection Pool Exhaustion",url:"https://support.example.internal/kb/batch-pool-exhaustion"},
+    {label:"Config: BATCH_WORKER_POOL parameter",url:"https://docs.example.internal/config/batch#BATCH_WORKER_POOL"},
+    {label:"Ref: systemctl service management",url:"https://www.freedesktop.org/software/systemd/man/systemctl.html"},
+  ],
+  "PB-110":[
+    {label:"RFC 6749: OAuth 2.0 Token Refresh",url:"https://datatracker.ietf.org/doc/html/rfc6749#section-6"},
+    {label:"KB: Concurrent Token Refresh Race Condition",url:"https://support.example.internal/kb/auth-token-race"},
+    {label:"Auth Service Patch Notes AUTH-FIX-013",url:"https://docs.example.internal/patches/AUTH-FIX-013"},
+  ],
+  "PB-111":[
+    {label:"Kubernetes: Resource Management",url:"https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/"},
+    {label:"KB: Heap Dump Analysis Guide",url:"https://support.example.internal/kb/heap-analysis"},
+    {label:"Config: REPORT_STREAMING_CHUNK_SIZE",url:"https://docs.example.internal/config/reporting#streaming"},
+  ],
+  "PB-112":[
+    {label:"KB: Zero-Downtime Certificate Rotation",url:"https://support.example.internal/kb/cert-rotation-zero-downtime"},
+    {label:"OpenSSL: s_client verification",url:"https://wiki.openssl.org/index.php/Manual:S_client(1)"},
+    {label:"Ref: gateway-cli cert reload",url:"https://docs.example.internal/cli/gateway-cli#cert"},
+  ],
+  "PB-113":[
+    {label:"RFC 4180: CSV Format Standard",url:"https://datatracker.ietf.org/doc/html/rfc4180"},
+    {label:"Unicode BOM Specification",url:"https://unicode.org/faq/utf_bom.html"},
+    {label:"KB: CSV Encoding Best Practices",url:"https://support.example.internal/kb/csv-encoding"},
+  ],
+  "PB-114":[
+    {label:"RFC 4511: LDAP v3 Protocol",url:"https://datatracker.ietf.org/doc/html/rfc4511"},
+    {label:"KB: LDAP Concurrency & Deadlock Recovery",url:"https://support.example.internal/kb/ldap-deadlock"},
+    {label:"Auth Patch AUTH-LDAP-PATCH-007",url:"https://docs.example.internal/patches/AUTH-LDAP-PATCH-007"},
+  ],
+  "PB-115":[
+    {label:"KB: Idempotency in Batch Processing",url:"https://support.example.internal/kb/batch-idempotency"},
+    {label:"Config: BATCH_IDEMPOTENCY_ENABLED",url:"https://docs.example.internal/config/batch#idempotency"},
+    {label:"Ref: batch-cli stale job management",url:"https://docs.example.internal/cli/batch-cli#stale"},
+  ],
+  "PB-116":[
+    {label:"RFC 7540: HTTP/2 Protocol",url:"https://datatracker.ietf.org/doc/html/rfc7540"},
+    {label:"KB: HTTP/2 Stream ID Overflow Fix",url:"https://support.example.internal/kb/http2-stream-overflow"},
+    {label:"Config: GATEWAY_HTTP2_ENABLED",url:"https://docs.example.internal/config/gateway#http2"},
+  ],
+  "PB-117":[
+    {label:"RFC 7519: JSON Web Tokens (JWT)",url:"https://datatracker.ietf.org/doc/html/rfc7519"},
+    {label:"OWASP: JWT Security Cheat Sheet",url:"https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html"},
+    {label:"Security Patch AUTH-JWT-GUARD-004",url:"https://docs.example.internal/patches/AUTH-JWT-GUARD-004"},
+  ],
+  "PB-118":[
+    {label:"KB: Circular Reference in Reporting Engine",url:"https://support.example.internal/kb/circular-reference-export"},
+    {label:"orjson: High-performance JSON",url:"https://github.com/ijl/orjson"},
+    {label:"Config: REPORT_EXPORT_TIMEOUT",url:"https://docs.example.internal/config/reporting#export-timeout"},
+  ],
+  "PB-119":[
+    {label:"AWS: Exponential Backoff & Jitter",url:"https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/"},
+    {label:"Fowler: Circuit Breaker Pattern",url:"https://martinfowler.com/bliki/CircuitBreaker.html"},
+    {label:"Config: BATCH_RETRY_JITTER",url:"https://docs.example.internal/config/batch#retry-jitter"},
+  ],
+  "PB-120":[
+    {label:"OWASP: Session Management Cheat Sheet",url:"https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"},
+    {label:"Security Patch AUTH-SEC-PATCH-021",url:"https://docs.example.internal/patches/AUTH-SEC-PATCH-021"},
+    {label:"KB: Emergency Session Invalidation",url:"https://support.example.internal/kb/session-invalidate-all"},
+  ],
+  "PB-121":[
+    {label:"KB: Large Dataset Pagination Guide",url:"https://support.example.internal/kb/reporting-pagination"},
+    {label:"Config: REPORT_DASHBOARD_ROW_LIMIT",url:"https://docs.example.internal/config/reporting#row-limit"},
+    {label:"Ref: CSV export for large datasets",url:"https://docs.example.internal/guides/csv-export"},
+  ],
+  "PB-122":[
+    {label:"RFC 7230: HTTP/1.1 Keep-Alive",url:"https://datatracker.ietf.org/doc/html/rfc7230#section-6.3"},
+    {label:"KB: LB Keep-Alive Timeout Mismatch",url:"https://support.example.internal/kb/lb-keepalive-mismatch"},
+    {label:"Config: GATEWAY_KEEPALIVE_TIMEOUT",url:"https://docs.example.internal/config/gateway#keepalive"},
+  ],
+  "PB-123":[
+    {label:"KB: Tier-2 Escalation Checklist",url:"https://support.example.internal/kb/escalation-checklist"},
+    {label:"Ref: journalctl log collection",url:"https://www.freedesktop.org/software/systemd/man/journalctl.html"},
+    {label:"KB: Thread Dump Analysis Guide",url:"https://support.example.internal/kb/thread-dump-analysis"},
+  ],
+};
+
+/* ── Source badge styles ────────────────────────────────────────── */
+const SRC = {
+  past_case:   {label:"PAST CASE",   bg:"#2d1b4e",color:"#c084fc",border:"#6b21a8"},
+  active_case: {label:"ACTIVE CASE", bg:"#2b0d0d",color:"#f87171",border:"#991b1b"},
+  bug:         {label:"KNOWN BUG",   bg:"#2b1a0d",color:"#fb923c",border:"#9a3412"},
+  playbook:    {label:"PLAYBOOK",    bg:"#0d2b1a",color:"#4ade80",border:"#166534"},
+};
+
+/* ── Feedback ────────────────────────────────────────────────────── */
+function Feedback({ticketId,itemId}){
+  const [done,setDone]=useState(null);
+  const send=async(type)=>{
+    try{await fetch(`${API}/api/feedback`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket_id:ticketId,item_id:itemId,feedback_type:type})});}catch(_){}
+    setDone(type);
+  };
+  if(done) return <p style={{fontSize:11,color:"#4ade80",marginTop:8}}>✓ Feedback: {done.replace(/_/g," ")}</p>;
+  return(
+    <div style={{display:"flex",gap:6,marginTop:10,flexWrap:"wrap"}}>
+      {[["confirmed_fix","✓ Confirmed Fix","#0d2b1a","#4ade80","#166534"],
+        ["link_duplicate","⇔ Link Duplicate","#0d1b2b","#60a5fa","#1e40af"],
+        ["flag_gap","⚑ Flag Gap","#2b0d0d","#f87171","#991b1b"]
+      ].map(([t,l,bg,fg,br])=>(
+        <button key={t} className="btn-sm" style={{background:bg,color:fg,borderColor:br}} onClick={()=>send(t)}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+/* ── Precedent Card ─────────────────────────────────────────────── */
+function PCard({card,ticketId}){
+  const [open,setOpen]=useState(false);
+  const src=SRC[card.source_type]||SRC.past_case;
+  const confCls=card.confidence_label==="High"?"conf-high":card.confidence_label==="Medium"?"conf-medium":"conf-low";
+  const refs=card.source_type==="playbook"?(PB_REFS[card.id]||[]):[];
+
+  return(
+    <div className="card card-hover" style={{marginBottom:12}}>
+      {/* header row */}
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8,gap:8,flexWrap:"wrap"}}>
+        <div style={{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+          <span className="source-badge" style={{background:src.bg,color:src.color,border:`1px solid ${src.border}`}}>{src.label}</span>
+          {card.source_type==="active_case"&&<span className="pulse" style={{fontSize:10,color:"#f87171"}}>● LIVE</span>}
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+          {!card.version_match&&(
+            <span style={{fontSize:10,background:"#2b220d",color:"#fbbf24",border:"1px solid #92400e",padding:"1px 8px",borderRadius:20}}>⚠ Version Mismatch</span>
+          )}
+          <span className={confCls} style={{fontSize:12,fontWeight:700}}>{card.confidence_label} · {(card.relevance_score*100).toFixed(0)}%</span>
+        </div>
+      </div>
+
+      {/* title */}
+      <p style={{fontWeight:600,fontSize:13,marginBottom:4,color:"#f0f0f0",wordBreak:"break-word"}}>
+        <span style={{color:"#4ade80",fontFamily:"monospace"}}>{card.id}</span> — {card.title}
+      </p>
+
+      {/* why matched */}
+      <p style={{fontSize:12,color:"#777",fontStyle:"italic",marginBottom:6,lineHeight:1.5}}>
+        <span style={{color:"#999",fontStyle:"normal",fontWeight:600}}>Why matched: </span>{card.why_matched}
+      </p>
+
+      {card.version_warning&&(
+        <div style={{background:"#2b220d",border:"1px solid #92400e",borderRadius:6,padding:"6px 10px",fontSize:11,color:"#fbbf24",marginBottom:8}}>{card.version_warning}</div>
+      )}
+
+      {/* steps — always expanded, as numbered list */}
+      {card.key_steps.length>0&&(
+        <div style={{marginBottom:8}}>
+          <button onClick={()=>setOpen(v=>!v)}
+            style={{fontSize:11,fontWeight:600,color:"#60a5fa",background:"none",border:"none",cursor:"pointer",padding:0,marginBottom:open?6:0}}>
+            {open?"▾":"▸"} Resolution Steps ({card.key_steps.length})
+          </button>
+          {open&&(
+            <ol className="steps-list">
+              {card.key_steps.map((s,i)=>(
+                <li key={i}>
+                  <span className="step-num">{i+1}</span>
+                  <span style={{flex:1}}>{s}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+
+      {/* reference links — playbooks only */}
+      {refs.length>0&&(
+        <div style={{marginBottom:8}}>
+          <p style={{fontSize:11,fontWeight:700,color:"#666",marginBottom:6,textTransform:"uppercase",letterSpacing:".06em"}}>📎 References</p>
+          <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
+            {refs.map((r,i)=>(
+              <a key={i} href={r.url} target="_blank" rel="noopener noreferrer" className="ref-link">
+                🔗 {r.label}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{marginTop:4,fontSize:11,color:"#555"}}>Status: <span style={{color:"#888"}}>{card.resolution_status}</span></div>
+      <Feedback ticketId={ticketId} itemId={card.id}/>
+    </div>
+  );
+}
+
+/* ── Results ─────────────────────────────────────────────────────── */
+const COLS=[
+  {key:"active_cases",label:"🔴 Active Concurrent Cases",color:"#f87171"},
+  {key:"bugs",        label:"🟠 Known Engineering Bugs",  color:"#fb923c"},
+  {key:"playbooks",   label:"🟢 Recommended Playbooks",   color:"#4ade80"},
+  {key:"past_cases",  label:"🟣 Past Resolved Cases",     color:"#c084fc"},
+];
+
+function Results({result}){
+  const sig=result.extracted_signals;
+  const allCards=COLS.flatMap(c=>result[c.key]||[]);
+  const topScore=allCards.length?Math.max(...allCards.map(c=>c.relevance_score)):0;
+  const overallColor=topScore>=0.75?"#4ade80":topScore>=0.5?"#fbbf24":"#f87171";
+  const overallLabel=topScore>=0.75?"High":topScore>=0.5?"Medium":"Low";
+  const [showMore,setShowMore]=useState({});
+
+  const guardrail=topScore>=0.80
+    ?{bg:"#0d2b1a",border:"#166534",color:"#4ade80",icon:"✅",label:"Strong Precedent",msg:"High confidence match — root cause likely identified."}
+    :topScore>=0.60
+    ?{bg:"#2b220d",border:"#92400e",color:"#fbbf24",icon:"⚠️",label:"Possible Precedent",msg:"Partial match — verify before concluding root cause."}
+    :{bg:"#2b0d0d",border:"#991b1b",color:"#f87171",icon:"🔴",label:"Novel / Low-Confidence Issue",msg:"No strong precedent found. Do NOT claim root cause. Run PB-123 baseline diagnostics first."};
+
+  return(
+    <div style={{minWidth:0}}>
+      {/* Guardrail banner */}
+      <div style={{background:guardrail.bg,border:`1px solid ${guardrail.border}`,borderRadius:8,padding:"12px 16px",marginBottom:20,display:"flex",alignItems:"flex-start",gap:12}}>
+        <span style={{fontSize:20,lineHeight:1}}>{guardrail.icon}</span>
+        <div>
+          <p style={{margin:"0 0 2px",fontWeight:700,fontSize:13,color:guardrail.color}}>{guardrail.label}</p>
+          <p style={{margin:0,fontSize:12,color:guardrail.color,opacity:0.85}}>{guardrail.msg}</p>
+        </div>
+      </div>
+
+      {/* Summary + Confidence */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 210px",gap:16,marginBottom:24}}>
+        <div className="card" style={{minWidth:0}}>
+          <h3 style={{fontSize:16,fontWeight:700,marginBottom:12,display:"flex",alignItems:"center",gap:8}}>📋 Triage Summary</h3>
+          <div style={{background:"#0d1b2b",border:"1px solid #1e3a5f",borderRadius:8,padding:"12px 16px",marginBottom:12}}>
+            <p style={{fontSize:13,color:"#60a5fa",lineHeight:1.6,margin:0,wordBreak:"break-word"}}>
+              {result.triage_summary||"Synthesis unavailable — review raw matches below."}
+            </p>
+          </div>
+          <p style={{fontSize:13,color:"#9ca3af",margin:0,wordBreak:"break-word"}}>
+            🎯 <strong style={{color:"#e5e5e5"}}>Primary Action: </strong>
+            {(result.playbooks?.[0]?.key_steps?.[0])||(result.bugs?.[0]?.key_steps?.[0])||"Review top matches manually."}
+          </p>
+        </div>
+        <div className="card" style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",textAlign:"center"}}>
+          <p style={{fontSize:11,color:"#666",fontWeight:700,letterSpacing:".08em",textTransform:"uppercase",marginBottom:8}}>Overall Confidence</p>
+          <p style={{fontSize:52,fontWeight:800,color:overallColor,lineHeight:1,margin:"0 0 6px"}}>{(topScore*100).toFixed(0)}%</p>
+          <p style={{fontSize:11,color:"#888",marginBottom:8}}>Match Confidence</p>
+          <span style={{background:topScore>=0.75?"#0d2b1a":topScore>=0.5?"#2b220d":"#2b0d0d",color:overallColor,border:`1px solid ${overallColor}33`,fontSize:12,fontWeight:700,padding:"3px 12px",borderRadius:20}}>✅ {overallLabel}</span>
+          <p style={{fontSize:11,color:"#555",marginTop:10}}>{allCards.length} precedents found</p>
+        </div>
+      </div>
+
+      {/* Signals */}
+      <div className="card" style={{marginBottom:24}}>
+        <h3 style={{fontSize:16,fontWeight:700,marginBottom:16,display:"flex",alignItems:"center",gap:8}}>🔬 Extracted Diagnostic Signals</h3>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:16}}>
+          {[
+            ["Component",        [sig.component],       "tag-green"],
+            ["Version",          [sig.product_version], "tag-green"],
+            ["Severity Estimate",[sig.environment!=="unknown"?sig.environment:"P2"], "tag-gray"],
+            ["Symptoms",         sig.symptoms,          "tag-green"],
+            ["Error Signatures", sig.error_signatures,  "tag-blue"],
+            ["Recent Changes",   sig.recent_changes,    "tag-yellow"],
+          ].map(([lbl,items,cls])=>(
+            <div key={lbl} style={{minWidth:0}}>
+              <p style={{fontSize:11,fontWeight:700,color:"#666",marginBottom:6,textTransform:"uppercase",letterSpacing:".06em"}}>{lbl}</p>
+              <div style={{display:"flex",flexWrap:"wrap",gap:4}}>
+                {(items||[]).filter(Boolean).length>0
+                  ?(items||[]).filter(Boolean).map((t,i)=><span key={i} className={`tag ${cls}`} style={{maxWidth:"100%",whiteSpace:"normal",wordBreak:"break-word"}}>{t}</span>)
+                  :<span className="tag tag-gray">—</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Precedent grid */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:20,minWidth:0}}>
+        {COLS.map(({key,label,color})=>{
+          const cards=result[key]||[];
+          return(
+            <div key={key} style={{minWidth:0}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+                <h3 style={{fontSize:14,fontWeight:700,color,margin:0}}>{label}</h3>
+                <span style={{fontSize:11,color:"#555"}}>{cards.length} result{cards.length!==1?"s":""}</span>
+              </div>
+              {cards.length===0
+                ?<div className="card" style={{textAlign:"center",padding:24}}><p style={{color:"#444",fontSize:13,margin:0,fontStyle:"italic"}}>No matches found.</p></div>
+                :<>{(showMore[key]?cards:cards.slice(0,2)).map(c=><PCard key={c.id} card={c} ticketId={result.ticket_id}/>)}
+                  {cards.length>2&&<button onClick={()=>setShowMore(s=>({...s,[key]:!s[key]}))} style={{width:"100%",padding:"8px 0",background:"#111827",border:"1px solid #1f2937",borderRadius:6,color:"#60a5fa",fontSize:12,cursor:"pointer",marginTop:4}}>{showMore[key]?`▲ Show less`:`▼ Show ${cards.length-2} more`}</button>}</>
+              }
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ── App ─────────────────────────────────────────────────────────── */
+function App(){
+  const [scenIdx, setScenIdx] = useState(0);
+  const [desc,     setDesc]    = useState(PRESET_SCENARIOS[0].desc);
+  const [ver,      setVer]     = useState(PRESET_SCENARIOS[0].ver);
+  const [caseId,   setCaseId]  = useState(PRESET_SCENARIOS[0].caseId);
+  const [severity, setSeverity]= useState(PRESET_SCENARIOS[0].severity);
+  const [customer, setCustomer]= useState("");
+  const [loading,  setLoading] = useState(false);
+  const [result,   setResult]  = useState(null);
+  const [error,    setError]   = useState(null);
+  const isCustom = scenIdx === PRESET_SCENARIOS.length - 1;
+
+  const loadScenario = idx => {
+    const s = PRESET_SCENARIOS[idx];
+    setScenIdx(idx);
+    setDesc(s.desc); setVer(s.ver); setCaseId(s.caseId); setSeverity(s.severity);
+    setResult(null); setError(null);
+  };
+
+  const submit = async e => {
+    e.preventDefault();
+    if(!desc.trim()) return;
+    setLoading(true); setError(null); setResult(null);
+    try{
+      const r=await fetch(`${API}/api/triage`,{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ticket_id:caseId||"CASE-0000",customer_description:desc,product_version:ver||"unknown",severity})});
+      if(!r.ok) throw new Error(`Server returned ${r.status}`);
+      setResult(await r.json());
+    }catch(err){setError(err.message);}
+    finally{setLoading(false);}
+  };
+
+  return(
+    <div style={{display:"flex",minHeight:"100vh",overflow:"hidden"}}>
+
+      {/* ── SIDEBAR ─────────────────────────────────── */}
+      <aside className="sidebar" style={{height:"100vh",overflowY:"auto"}}>
+        {/* Logo */}
+        <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:6}}>
+          <span style={{fontSize:26}}>🔍</span>
+          <div>
+            <p style={{margin:0,fontWeight:800,fontSize:14,color:"#f0f0f0"}}>Case Intelligence</p>
+            <p style={{margin:0,fontSize:10,color:"#666"}}>AI-Assisted Support Triage</p>
+          </div>
+        </div>
+
+        <hr className="divider"/>
+
+        {/* Scenarios */}
+        <p className="section-title">Demo Scenarios</p>
+        <p style={{fontSize:11,color:"#555",marginBottom:6}}>Load a scenario:</p>
+        <select className="input-dark" value={scenIdx} onChange={e=>loadScenario(Number(e.target.value))}>
+          {PRESET_SCENARIOS.map((s,i)=><option key={i} value={i}>{s.label}</option>)}
+        </select>
+
+        {isCustom&&(
+          <div style={{marginTop:10,background:"#0d1b2b",border:"1px solid #1e3a5f",borderRadius:8,padding:"10px 12px"}}>
+            <p style={{fontSize:11,color:"#60a5fa",margin:0,lineHeight:1.5}}>
+              ✏️ <strong>Custom mode:</strong> fill in the form freely — all fields are editable.
+            </p>
+          </div>
+        )}
+
+        <hr className="divider"/>
+
+        {/* System Info */}
+        <p className="section-title">System Info</p>
+        <div style={{display:"flex",flexDirection:"column",gap:8}}>
+          {[
+            ["Backend", <a href="http://localhost:8000/docs" target="_blank" style={{color:"#4ade80",textDecoration:"none",fontSize:11}}>localhost:8000</a>],
+            ["Vector DB","ChromaDB"],["LLM","GPT-4.1"],["Embedding","text-embedding-3-large"],
+          ].map(([k,v])=>(
+            <div key={k} style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <span style={{fontSize:11,color:"#555"}}>{k}:</span>
+              <span style={{fontSize:11,color:"#9ca3af"}}>{v}</span>
+            </div>
+          ))}
+        </div>
+
+        <hr className="divider"/>
+        <div style={{display:"flex",alignItems:"center",gap:6}}>
+          <span style={{width:7,height:7,borderRadius:"50%",background:"#4ade80",display:"inline-block"}}></span>
+          <span style={{fontSize:11,color:"#4ade80"}}>Backend connected</span>
+        </div>
+
+        {result&&(
+          <button onClick={()=>{setResult(null);setError(null);}}
+            style={{marginTop:16,background:"none",border:"1px solid #2a2a2a",borderRadius:8,color:"#666",fontSize:12,cursor:"pointer",padding:"8px",width:"100%",transition:"all .2s"}}
+            onMouseOver={e=>e.currentTarget.style.borderColor="#4ade80"}
+            onMouseOut={e=>e.currentTarget.style.borderColor="#2a2a2a"}>
+            ← New Triage
+          </button>
+        )}
+      </aside>
+
+      {/* ── MAIN ──────────────────────────────────────── */}
+      <main style={{flex:1,minWidth:0,padding:"36px 40px",overflowY:"auto",overflowX:"hidden"}}>
+
+        <div style={{marginBottom:32}}>
+          <h1 style={{fontSize:30,fontWeight:800,color:"#f0f0f0",margin:"0 0 6px",letterSpacing:"-.02em"}}>
+            🔍 Case Intelligence &amp; Precedent Finder
+          </h1>
+          <p style={{color:"#666",fontSize:13,margin:0,fontStyle:"italic"}}>
+            AI-Assisted Support Triage &amp; Resolution — TSR Workspace
+          </p>
+        </div>
+
+        {!result?(
+          <form onSubmit={submit}>
+            {/* Two-column form */}
+            <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 300px",gap:20,marginBottom:24}}>
+
+              {/* Left — Problem statement */}
+              <div className="card">
+                <h2 style={{fontSize:15,fontWeight:700,marginBottom:4,display:"flex",alignItems:"center",gap:6}}>
+                  New Case Input
+                </h2>
+                <p style={{fontSize:11,color:"#555",marginBottom:12}}>Customer Problem Statement</p>
+                <textarea value={desc} onChange={e=>setDesc(e.target.value)} required rows={9}
+                  className="input-dark" style={{resize:"vertical",lineHeight:1.6}}
+                  placeholder={isCustom?"Describe the customer's problem in plain English…":""}/>
+              </div>
+
+              {/* Right — Metadata */}
+              <div className="card">
+                <h2 style={{fontSize:15,fontWeight:700,marginBottom:14}}>Case Metadata</h2>
+                <div style={{display:"flex",flexDirection:"column",gap:12}}>
+                  <div>
+                    <label style={{fontSize:11,color:"#666",display:"block",marginBottom:4}}>Case ID</label>
+                    <input value={caseId} onChange={e=>setCaseId(e.target.value)} className="input-dark" placeholder="CASE-9104"/>
+                  </div>
+                  <div>
+                    <label style={{fontSize:11,color:"#666",display:"block",marginBottom:4}}>Product Version</label>
+                    <select value={ver} onChange={e=>setVer(e.target.value)} className="input-dark">
+                      {["v4.1","v4.2","v4.3","unknown"].map(v=><option key={v}>{v}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{fontSize:11,color:"#666",display:"block",marginBottom:4}}>Severity</label>
+                    <select value={severity} onChange={e=>setSeverity(e.target.value)} className="input-dark">
+                      {SEVERITIES.map(s=><option key={s.v} value={s.v}>{s.l}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{fontSize:11,color:"#666",display:"block",marginBottom:4}}>Customer Name</label>
+                    <input value={customer} onChange={e=>setCustomer(e.target.value)} className="input-dark" placeholder="Acme Corp"/>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {error&&(
+              <div style={{background:"#2b0d0d",border:"1px solid #991b1b",borderRadius:8,padding:"12px 16px",marginBottom:20,color:"#f87171",fontSize:13}}>⚠ {error}</div>
+            )}
+
+            <button type="submit" className="btn-primary" disabled={loading||!desc.trim()}>
+              {loading?<><span className="spin">◌</span> Analyzing ticket…</>:<>🔍 Run Triage Analysis</>}
+            </button>
+          </form>
+        ):(
+          <Results result={result}/>
+        )}
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
